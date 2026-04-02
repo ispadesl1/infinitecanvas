@@ -41,6 +41,26 @@ export function projectPreviewUrlPath(projectId: string) {
   return `/files/projects/${projectId}/preview`;
 }
 
+export function projectVideosDir(projectId: string) {
+  return path.join(projectDir(projectId), "videos");
+}
+
+export function projectFramesDir(projectId: string) {
+  return path.join(projectDir(projectId), "frames");
+}
+
+export function videoDiskPath(projectId: string, filename: string) {
+  return path.join(projectVideosDir(projectId), filename);
+}
+
+export function frameDiskPath(projectId: string, filename: string) {
+  return path.join(projectFramesDir(projectId), filename);
+}
+
+export function frameUrlPath(projectId: string, filename: string) {
+  return `/files/projects/${projectId}/frames/${filename}`;
+}
+
 export function assetDiskPath(projectId: string, filename: string) {
   return path.join(projectAssetsDir(projectId), filename);
 }

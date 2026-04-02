@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 
 const CanvasObject = z.object({
   id: z.string().min(1),
-  type: z.enum(["image", "text", "shape", "group"]),
+  type: z.enum(["image", "text", "shape", "group", "shot_card"]),
   asset_id: z.string().nullable().optional(),
   x: z.number(),
   y: z.number(),

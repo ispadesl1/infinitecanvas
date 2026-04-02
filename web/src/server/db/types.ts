@@ -76,7 +76,7 @@ export type AssetWithAi = AssetRow & {
 export type CanvasObjectRow = {
   id: string;
   project_id: string;
-  type: "image" | "text" | "shape" | "group";
+  type: "image" | "text" | "shape" | "group" | "shot_card";
   asset_id: string | null;
   x: number;
   y: number;
@@ -91,4 +91,42 @@ export type CanvasObjectRow = {
   updated_at: string;
 };
 
+export type VideoAssetRow = {
+  asset_id: string;
+  source_type: "file" | "url";
+  source_url: string | null;
+  duration_seconds: number | null;
+  fps: number | null;
+  resolution_w: number | null;
+  resolution_h: number | null;
+  scene_count: number | null;
+  status:
+    | "pending"
+    | "downloading"
+    | "detecting"
+    | "extracting"
+    | "classifying"
+    | "done"
+    | "failed";
+  progress_pct: number;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
+export type VideoSceneRow = {
+  id: string;
+  asset_id: string;
+  scene_index: number;
+  start_time: number;
+  end_time: number;
+  duration_seconds: number;
+  frame_asset_id: string | null;
+  shot_type: string | null;
+  shot_type_name: string | null;
+  description: string | null;
+  transition_type: string | null;
+  canvas_object_id: string | null;
+  created_at: string;
+  updated_at: string;
+};

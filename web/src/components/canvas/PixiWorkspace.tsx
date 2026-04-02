@@ -5,6 +5,7 @@ import * as PIXI from "pixi.js";
 
 import type { AssetWithAi, CanvasObjectRow } from "@/server/db/types";
 import { AssetLightbox } from "@/components/lightbox/AssetLightbox";
+import { VideoProcessingOverlay } from "@/components/video/VideoProcessingOverlay";
 import { getProjectDraft, patchProjectDraft } from "@/lib/offlineDrafts";
 
 type RippleUniformValues = {
@@ -455,6 +456,9 @@ export function PixiWorkspace(props: {
   const [assets, setAssets] = useState<AssetWithAi[]>(props.initialAssets);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dropError, setDropError] = useState<string | null>(null);
+  const [activeVideoJobs, setActiveVideoJobs] = useState<
+    { assetId: string; status: string; progressPct: number; sceneCount: number | null }[]
+  >([]);
   const [syncConflict, setSyncConflict] = useState<string | null>(null);
   const UNDO_DELETE_MAX = 10;
   type DeleteUndoEntry = {
@@ -3218,6 +3222,150 @@ void main()
         continue;
       }
 
+      if (o.type === "shot_card" && o.asset_id) {
+        // Render shot card as a RenderTexture → Sprite so it works with existing interaction system.
+        const a = assetById.get(o.asset_id);
+        let props: any = {};
+        try {
+          props = o.props_json ? JSON.parse(o.props_json) : {};
+        } catch {}
+
+        const CARD_W = 400;
+        const CARD_H = 310;
+        const IMG_H = 225;
+        const BAND_H = 28;
+
+        // Shadow
+        const sh = new PIXI.Graphics();
+        sh.eventMode = "none";
+        sh.position.set(o.x, o.y);
+        sh.scale.set(o.scale_x * scaleMul, o.scale_y * scaleMul);
+        sh.rotation = o.rotation;
+        sh.zIndex = o.z_index - 0.25;
+        (sh as any).__objectId = o.id;
+        shadowsByObjectIdRef.current.set(o.id, sh);
+        shadowLiftByObjectIdRef.current.set(o.id, { current: 0, target: 0 });
+        worldLayer.addChild(sh);
+
+        // Build card container offscreen, then render to texture
+        const cardContainer = new PIXI.Container();
+
+        // Card background
+        const bg = new PIXI.Graphics();
+        bg.roundRect(-CARD_W / 2, -CARD_H / 2, CARD_W, CARD_H, 16);
+        bg.fill({ color: 0x18181b });
+        bg.stroke({ color: 0x27272a, width: 1 });
+        cardContainer.addChild(bg);
+
+        // Info band background
+        const band = new PIXI.Graphics();
+        band.rect(-CARD_W / 2, -CARD_H / 2 + IMG_H, CARD_W, BAND_H);
+        band.fill({ color: 0x09090b, alpha: 0.9 });
+        cardContainer.addChild(band);
+
+        // Shot number badge
+        const badgeSize = 28;
+        const badge = new PIXI.Graphics();
+        badge.circle(-CARD_W / 2 + 18, -CARD_H / 2 + 18, badgeSize / 2);
+        badge.fill({ color: typeof THEME_ACCENT === "number" ? THEME_ACCENT : 0x3b82f6 });
+        cardContainer.addChild(badge);
+
+        const numText = new PIXI.Text({
+          text: `${(props.scene_index ?? 0) + 1}`,
+          style: { fontSize: 12, fontWeight: "bold", fill: 0xffffff, fontFamily: "system-ui, sans-serif" },
+        });
+        numText.anchor.set(0.5);
+        numText.position.set(-CARD_W / 2 + 18, -CARD_H / 2 + 18);
+        cardContainer.addChild(numText);
+
+        // Shot type label
+        const typeText = new PIXI.Text({
+          text: (props.shot_type_name || props.shot_type || "Analyzing...").toUpperCase(),
+          style: { fontSize: 11, fontWeight: "600", fill: 0xffffff, fontFamily: "system-ui, sans-serif" },
+        });
+        typeText.anchor.set(0, 0.5);
+        typeText.position.set(-CARD_W / 2 + 10, -CARD_H / 2 + IMG_H + BAND_H / 2);
+        cardContainer.addChild(typeText);
+
+        // Duration label
+        const dur = props.duration_seconds ?? 0;
+        const durMin = Math.floor(dur / 60);
+        const durSec = (dur % 60).toFixed(1);
+        const durStr = durMin > 0 ? `${durMin}:${durSec.padStart(4, "0")}` : `${durSec}s`;
+        const durText = new PIXI.Text({
+          text: durStr,
+          style: { fontSize: 11, fill: 0xa1a1aa, fontFamily: "system-ui, sans-serif" },
+        });
+        durText.anchor.set(1, 0.5);
+        durText.position.set(CARD_W / 2 - 10, -CARD_H / 2 + IMG_H + BAND_H / 2);
+        cardContainer.addChild(durText);
+
+        // Description text
+        const desc = props.description || "";
+        const descText = new PIXI.Text({
+          text: desc.length > 120 ? desc.slice(0, 117) + "..." : desc,
+          style: {
+            fontSize: 10, fill: 0xd4d4d8, fontFamily: "system-ui, sans-serif",
+            wordWrap: true, wordWrapWidth: CARD_W - 20, lineHeight: 14,
+          },
+        });
+        descText.position.set(-CARD_W / 2 + 10, -CARD_H / 2 + IMG_H + BAND_H + 6);
+        cardContainer.addChild(descText);
+
+        // Create sprite with empty texture first, load frame image async
+        const sp = new PIXI.Sprite(PIXI.Texture.EMPTY);
+        sp.eventMode = "static";
+        sp.cursor = "move";
+        sp.anchor.set(0.5);
+        sp.position.set(o.x, o.y);
+        sp.scale.set(o.scale_x * scaleMul, o.scale_y * scaleMul);
+        sp.rotation = o.rotation;
+        sp.zIndex = o.z_index;
+        (sp as any).__objectId = o.id;
+        spritesByObjectIdRef.current.set(o.id, sp);
+        worldLayer.addChild(sp);
+
+        // Render card to texture and apply to sprite
+        const renderApp = appRef.current;
+        if (renderApp) {
+          const renderTex = PIXI.RenderTexture.create({ width: CARD_W, height: CARD_H });
+          // Offset container so it renders in the texture's coordinate space
+          cardContainer.position.set(CARD_W / 2, CARD_H / 2);
+          renderApp.renderer.render({ container: cardContainer, target: renderTex });
+          sp.texture = renderTex;
+          ensureRoundedSpriteMask(sp);
+
+          const r = Math.min(16, CARD_W / 2, CARD_H / 2);
+          drawSoftShadow(sh, CARD_W, CARD_H, r, 0);
+        }
+
+        // Load frame thumbnail async and re-render
+        const thumbUrl = props.frame_thumb_url || (a?.thumb_url);
+        if (thumbUrl) {
+          const absUrl = thumbUrl.startsWith("http")
+            ? thumbUrl
+            : new URL(thumbUrl, window.location.href).toString();
+          PIXI.Assets.load<PIXI.Texture>(absUrl).then((tex) => {
+            if (!tex || !renderApp) return;
+            // Add frame image to card
+            const frameSprite = new PIXI.Sprite(tex);
+            frameSprite.width = CARD_W;
+            frameSprite.height = IMG_H;
+            frameSprite.position.set(0, 0);
+
+            // Re-render card with image
+            cardContainer.addChildAt(frameSprite, 1); // after bg, before other elements
+            const renderTex = PIXI.RenderTexture.create({ width: CARD_W, height: CARD_H });
+            cardContainer.position.set(CARD_W / 2, CARD_H / 2);
+            renderApp.renderer.render({ container: cardContainer, target: renderTex });
+            sp.texture = renderTex;
+            ensureRoundedSpriteMask(sp);
+          }).catch(() => {});
+        }
+
+        continue;
+      }
+
       if (o.type === "image" && o.asset_id) {
         const a = assetById.get(o.asset_id);
         if (!a) continue;
@@ -3366,6 +3514,35 @@ void main()
     }
   };
 
+  // Handle video URL paste
+  useEffect(() => {
+    const VIDEO_URL_RE = /https?:\/\/(www\.)?(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|twitter\.com|x\.com|instagram\.com|tiktok\.com)\//;
+    const onPaste = async (e: ClipboardEvent) => {
+      const text = e.clipboardData?.getData("text")?.trim();
+      if (!text || !VIDEO_URL_RE.test(text)) return;
+      e.preventDefault();
+      try {
+        const res = await fetch(`/api/projects/${projectId}/videos/upload`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: text }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.assetId) {
+          setActiveVideoJobs((prev) => [
+            ...prev,
+            { assetId: data.assetId, status: "pending", progressPct: 0, sceneCount: null },
+          ]);
+        }
+      } catch (err) {
+        console.error("video_url_paste_failed", err);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [projectId]);
+
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDropError(null);
@@ -3377,6 +3554,37 @@ void main()
 
     const files = Array.from(e.dataTransfer.files || []);
     if (files.length === 0) return;
+
+    // Check for video files — route to video upload endpoint
+    const videoFiles = files.filter((f) => f.type.startsWith("video/"));
+    const imageFiles = files.filter((f) => !f.type.startsWith("video/"));
+
+    // Upload video files separately
+    for (const vf of videoFiles) {
+      const form = new FormData();
+      form.append("file", vf, vf.name);
+      try {
+        const res = await fetch(`/api/projects/${projectId}/videos/upload`, {
+          method: "POST",
+          body: form,
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.assetId) {
+            setActiveVideoJobs((prev) => [
+              ...prev,
+              { assetId: data.assetId, status: "pending", progressPct: 0, sceneCount: null },
+            ]);
+          }
+        }
+      } catch (err) {
+        console.error("video_upload_failed", err);
+        setDropError("Video upload failed.");
+      }
+    }
+
+    // If only videos, skip image flow
+    if (imageFiles.length === 0) return;
 
     // New behavior: always drop into the center of the viewport.
     const rx = app.renderer.width / 2;
@@ -3391,7 +3599,7 @@ void main()
     const groupShiftRy = STACK_GROUP_SHIFT_PX;
 
     const form = new FormData();
-    for (const f of files) form.append("files", f, f.name);
+    for (const f of imageFiles) form.append("files", f, f.name);
 
     let res: Response;
     try {
@@ -3520,6 +3728,27 @@ void main()
           onClose={() => setLightboxAssetId(null)}
         />
       ) : null}
+      {activeVideoJobs.length > 0 && (
+        <VideoProcessingOverlay
+          projectId={props.projectId}
+          jobs={activeVideoJobs}
+          onJobUpdate={(assetId, update) =>
+            setActiveVideoJobs((prev) =>
+              prev.map((j) => (j.assetId === assetId ? { ...j, ...update } : j))
+            )
+          }
+          onJobDone={(assetId) =>
+            setActiveVideoJobs((prev) =>
+              prev.map((j) =>
+                j.assetId === assetId ? { ...j, status: "done", progressPct: 100 } : j
+              )
+            )
+          }
+          onJobRemove={(assetId) =>
+            setActiveVideoJobs((prev) => prev.filter((j) => j.assetId !== assetId))
+          }
+        />
+      )}
     </div>
   );
 }

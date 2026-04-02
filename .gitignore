@@ -8,4 +8,5 @@ data/
 *.shm
 
 
-/worker
+/worker/.venv
+/worker/__pycache__

@@ -146,6 +146,47 @@ CREATE TABLE IF NOT EXISTS project_sync (
 );
 `;
 
+const MIGRATION_007 = `PRAGMA foreign_keys = ON;
+
+-- Video assets: tracks uploaded/downloaded videos and their processing status.
+CREATE TABLE IF NOT EXISTS video_assets (
+  asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+  source_type TEXT NOT NULL DEFAULT 'file',
+  source_url TEXT,
+  duration_seconds REAL,
+  fps REAL,
+  resolution_w INTEGER,
+  resolution_h INTEGER,
+  scene_count INTEGER,
+  status TEXT NOT NULL DEFAULT 'pending',
+  progress_pct REAL DEFAULT 0,
+  error_message TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Video scenes: one row per detected scene/shot in a video.
+CREATE TABLE IF NOT EXISTS video_scenes (
+  id TEXT PRIMARY KEY,
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  scene_index INTEGER NOT NULL,
+  start_time REAL NOT NULL,
+  end_time REAL NOT NULL,
+  duration_seconds REAL NOT NULL,
+  frame_asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+  shot_type TEXT,
+  shot_type_name TEXT,
+  description TEXT,
+  transition_type TEXT,
+  canvas_object_id TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS video_scenes_asset_idx ON video_scenes(asset_id);
+CREATE INDEX IF NOT EXISTS video_scenes_frame_asset_idx ON video_scenes(frame_asset_id);
+`;
+
 export function ensureMigrations(db: Database) {
   db.pragma("foreign_keys = ON");
 
@@ -226,6 +267,19 @@ export function ensureMigrations(db: Database) {
     try {
       db.exec(sql);
       db.exec("PRAGMA user_version = 6");
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+
+  if (current < 7) {
+    const sql = MIGRATION_007;
+    db.exec("BEGIN");
+    try {
+      db.exec(sql);
+      db.exec("PRAGMA user_version = 7");
       db.exec("COMMIT");
     } catch (err) {
       db.exec("ROLLBACK");

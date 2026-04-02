@@ -226,6 +226,47 @@ let workerExited = false;
   });
 })();
 
+// Video worker: independent of Moondream Station, only needs FFmpeg + PySceneDetect.
+const startVideoWorker = (process.env.VIDEO_WORKER ?? "1") !== "0";
+const videoWorkerPy = path.resolve(repoRoot, "worker", "video_worker.py");
+const videoWorkerVenvPy = workerVenvPy; // reuse same venv
+const videoWorkerCmd =
+  process.env.VIDEO_WORKER_CMD ||
+  (fs.existsSync(videoWorkerVenvPy)
+    ? `"${videoWorkerVenvPy}" -u "${videoWorkerPy}"`
+    : `python3 -u "${videoWorkerPy}"`);
+
+let videoWorker = null;
+let videoWorkerExited = false;
+
+(async () => {
+  if (!startVideoWorker) return;
+  if (!fs.existsSync(videoWorkerPy)) {
+    console.log(`[dev] video worker not started: missing ${videoWorkerPy}`);
+    return;
+  }
+  // Check if ffmpeg is available
+  try {
+    const { execSync } = await import("node:child_process");
+    execSync("ffmpeg -version", { stdio: "pipe" });
+  } catch {
+    console.log("[dev] video worker not started: ffmpeg not found on PATH");
+    return;
+  }
+  console.log(`[dev] starting video worker (db=${defaultDbPath})`);
+  videoWorker = spawnCmd("video-worker", videoWorkerCmd, {
+    env: {
+      ...process.env,
+      PYTHONUNBUFFERED: "1",
+      MOONDREAM_DB_PATH: process.env.MOONDREAM_DB_PATH || defaultDbPath,
+      VIDEO_POLL_SECONDS: process.env.VIDEO_POLL_SECONDS || "2.0",
+    },
+  });
+  videoWorker.on("exit", () => {
+    videoWorkerExited = true;
+  });
+})();
+
 function shutdown() {
   try {
     next.kill("SIGINT");
@@ -235,6 +276,9 @@ function shutdown() {
   } catch {}
   try {
     if (worker && !workerExited) worker.kill("SIGINT");
+  } catch {}
+  try {
+    if (videoWorker && !videoWorkerExited) videoWorker.kill("SIGINT");
   } catch {}
 }
 
