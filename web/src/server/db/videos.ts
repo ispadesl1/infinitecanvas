@@ -38,7 +38,7 @@ export function updateVideoAssetStatus(args: {
   const db = getDb();
   const now = new Date().toISOString();
   const sets: string[] = ["status = ?", "updated_at = ?"];
-  const vals: unknown[] = [args.status, now];
+  const vals: (string | number | null)[] = [args.status, now];
 
   if (args.progressPct !== undefined) {
     sets.push("progress_pct = ?");
@@ -144,7 +144,7 @@ export function updateVideoSceneClassification(args: {
   const db = getDb();
   const now = new Date().toISOString();
   const sets: string[] = ["updated_at = ?"];
-  const vals: unknown[] = [now];
+  const vals: (string | number | null)[] = [now];
 
   if (args.frameAssetId !== undefined) {
     sets.push("frame_asset_id = ?");

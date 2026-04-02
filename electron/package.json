@@ -1,0 +1,61 @@
+{
+  "name": "stitch",
+  "version": "1.0.0",
+  "description": "Video scene detection and storyboard breakdown on an infinite canvas",
+  "main": "main.js",
+  "author": "ispadesl1",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "prebuild": "node scripts/prepare.js",
+    "build": "electron-builder --win",
+    "build:dir": "node scripts/prepare.js && electron-builder --win --dir",
+    "bundle-next": "node scripts/prepare.js"
+  },
+  "dependencies": {
+    "electron-is-dev": "^2.0.0"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0"
+  },
+  "build": {
+    "appId": "com.stitch.desktop",
+    "productName": "Stitch",
+    "directories": {
+      "output": "dist",
+      "buildResources": "."
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "splash.html",
+      "app-icon.ico",
+      "app-icon.png",
+      "icon-512.png",
+      "next-standalone/**/*"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "app-icon.ico",
+      "artifactName": "Stitch-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "app-icon.ico",
+      "uninstallerIcon": "app-icon.ico",
+      "installerHeaderIcon": "app-icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Stitch",
+      "installerSidebar": null
+    }
+  }
+}
